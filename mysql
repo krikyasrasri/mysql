@@ -1,0 +1,150 @@
+show databases;
+
+use subscription;
+
+show grants spothu1;
+
+-- Current connections
+SHOW STATUS LIKE 'Threads_connected';
+
+-- Maximum connections
+SHOW VARIABLES LIKE 'max_connections';
+
+
+
+Find the DAtabase size:
+========================
+SELECT table_schema AS "Database", SUM(data_length + index_length) / 1024 / 1024 / 1024 AS "Size (GB)" FROM information_schema.TABLES GROUP BY table_schema;
+
+ALTER USER 'veridata'@'localhost' IDENTIFIED BY 'Intuit_123';
+
+Find the Table size;
+===================
+
+SELECT 
+    table_name AS 'Table', 
+    round(((data_length + index_length) / 1024 / 1024/ 1024), 2) 'Size in GB' 
+FROM information_schema.TABLES 
+WHERE table_schema = 'subscription' 
+    AND table_name = 'entitlementinfo';
+    
+Find the all Tables size;
+====================
+
+SELECT 
+    table_name AS 'Table', 
+    round(((data_length + index_length) / 1024 / 1024 / 1024), 2) AS 'Size in GB' 
+FROM information_schema.TABLES 
+WHERE table_schema = 'subscription'
+ORDER BY 'Size in GB' DESC;
+    
+    
+Tabls having the LOB clummns;
+============================
+select tab.table_schema as database_name,
+    tab.table_name,
+    col.column_name,
+    col.data_type
+from information_schema.tables as tab
+inner join information_schema.columns as col
+    on col.table_schema = tab.table_schema
+    and col.table_name = tab.table_name
+where tab.table_schema = 'subscription'
+    and tab.table_type = 'BASE TABLE'
+    and col.data_type in ('blob', 'mediumblob', 'longblob',
+                         'text','mediumtext','longtext')
+order by tab.table_name,
+    col.column_name;
+
+
+select
+    case when col.data_type in ('blob', 'mediumblob', 'longblob', 
+            'text', 'mediumtext', 'longtext')
+        then 'LOB data'
+        else 'Regular data' end as allocation_type,
+    round(sum(data_length + index_length) /
+        power(1024, 2), 2) as used_mb,
+    round(sum(data_length + index_length + data_free) /
+        power(1024, 2), 2) as allocated_mb
+from information_schema.tables as tab
+inner join information_schema.columns as col 
+        on col.table_schema = tab.table_schema
+            and col.table_name = tab.table_name
+where tab.table_schema = 'subscription' -- put your database name here
+    and tab.table_type = 'BASE TABLE'
+group by 1
+order by 1;
+
+
+	
+SELECT OCTET_LENGTH('INPUT_PAYLOAD') FROM subscriptionrequestdata WHERE id = 1
+
+
+SELECT LENGTH('INPUT_PAYLOAD') FROM subscriptionrequestdata ORDER BY LENGTH('INPUT_PAYLOAD') DESC;
+
+select count(*) from subscription.subscriptionrequestdata;
+
+
+
+SELECT SUM(DATALENGTH(INPUT_PAYLOAD)) as TotalSize, SUM(DATALENGTH(INPUT_PAYLOAD))/1024.0 as TotalSizeKB, 
+MAX(DATALENGTH(INPUT_PAYLOAD)) as MaxSize, MAX(DATALENGTH(INPUT_PAYLOAD))/1024.0 as MaxSizeKB, 
+AVG(DATALENGTH(INPUT_PAYLOAD)) as AvgSize, AVG(DATALENGTH(INPUT_PAYLOAD))/1024.0 as AvgSizeKB FROM subscriptionrequestdata;
+
+
+To fimd the length of the LOB column:
+==================================
+Select (max(length (INPUT_PAYLOAD))/1024) as "size in KB" from subscriptionrequestdata;
+
+
+select * from 
+
+SELECT * from subscriptionrequestdata ;
+FROM subscriptionrequestdata
+WHERE LENGTH(INPUT_PAYLOAD) = (
+	SELECT MAX(LENGTH(INPUT_PAYLOAD))
+	FROM subscriptionrequestdata)
+LIMIT 1;
+
+SELECT 
+    table_schema,
+    table_name,
+    column_name,
+    data_type,
+    character_maximum_length
+FROM
+    information_schema.columns
+WHERE
+    table_schema NOT IN ('information_schema' , 'performance_schema', 'sys');
+
+
+
+
+
+To disable foregin key constraints:
+
+
+ALTER TABLE subscription.subscriptionrequestdata DISABLE KEYS;
+
+ALTER TABLE subscription.subscriptionrequestdata ENABLE KEYS;
+
+SET foreign_key_checks = 0;
+
+
+
++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+*************************************************************************************************
+monitor*****************************Mysql***********************************************
+NGP Qal cluster
+
+mysql -h qal-db-cluster.cluster-ro-cnwporauownp.us-west-2.rds.amazonaws.com -u qal-db-cluster -p
+
+CREATE USER <username> IDENTIFIED BY <password>;
+
+GRANT ALL PRIVILEGES ON *.* TO 'username'@'hostname' IDENTIFIED BY <password> WITH GRANT OPTION;
+
+GRANT SELECT, INSERT, UPDATE ON *.* TO 'username'@'hostname' IDENTIFIED BY <password>;
+
+GRANT ALL PRIVILEGES ON DB1.TBL1 TO 'username'@'hostname';
+
++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+*************************************************************************************************

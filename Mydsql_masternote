@@ -1,0 +1,137 @@
+To check the Databases:
+********************************************
+
+show databases;
+
+To check the sizes of all of your databases :
+
+SELECT table_schema AS "Database", ROUND(SUM(data_length + index_length) / 1024 / 1024 , 2) AS "Size (MB)"  FROM information_schema.TABLES  GROUP BY table_schema;
+
+To check the sizes of all of the tables in a specific database : 
+
+SELECT table_name AS "Table", ROUND(((data_length + index_length) / 1024 / 1024 / 1024), 2) AS "Size (GB)" FROM information_schema.TABLES WHERE table_schema = "DG2" ORDER BY (data_length + index_length) DESC;
+
+Get Table Size for All Databases
+********************************************
+
+SELECT TABLE_SCHEMA AS `Database`, TABLE_NAME AS `Table`, ROUND((DATA_LENGTH + INDEX_LENGTH) / 1024 / 1024 / 1024) AS `Size (GB)` FROM information_schema.TABLES ORDER BY (DATA_LENGTH + INDEX_LENGTH) DESC;
+
+SELECT TABLE_SCHEMA AS `Database`, TABLE_NAME AS `Table`, ROUND((DATA_LENGTH + INDEX_LENGTH) / 1024 / 1024) AS `Size (MB)` FROM information_schema.TABLES ORDER BY (DATA_LENGTH + INDEX_LENGTH) DESC;
+
+To find user info :
+********************************************
+
+select * from mysql.user;
+
+select host, user, password from mysql.user;
+
+desc mysql.user;
+
+
+
+How To Backup MySQL Database Using mysqldump
+********************************************
+
+0. Overview
+
+How to backup MySQL databases from the command line using the mysqldump utility.
+
+The backup files created by the mysqldump utility are basically a set of SQL statements that can be used to recreate the original database. The mysqldump command can also generate files in CSV and XML format.
+
+You can also use the mysqldump utility to transfer your MySQL database to another MySQL server.
+
+mysqldump does not dump the INFORMATION_SCHEMA database by default.
+
+
+2. How to find Database Size?
+*****************************
+
+SELECT table_schema AS "Database", ROUND(SUM(data_length + index_length) / 1024 / 1024, 2) AS "Size (MB)" FROM information_schema.TABLES GROUP BY table_schema;
+
+--- For specific database
+*****************************
+
+ SELECT table_schema AS "Database", ROUND(SUM(data_length + index_length) / 1024 / 1024, 2) AS "Size (MB)" FROM information_schema.TABLES where table_schema='orcl' GROUP BY table_schema;
+
+3. How to Backup a Single MySQL Database?
+ ********************************************
+
+[root@rac1 ~]# mysqldump -u root -p orcl > /u01/mysql/data/backup/database_orcl_bkp.sql
+
+-- Create a Backup with Timestamp
+***************************************
+mysqldump -u root -p orcl > /u01/mysql/data/backup/database_orcl_bkp_$(date +%Y%m%d).sql
+
+
+4. How to Backup Multiple MySQL Databases?
+**************************************************
+ 
+SELECT table_schema AS "Database", ROUND(SUM(data_length + index_length) / 1024 / 1024, 2) AS "Size (MB)" FROM information_schema.TABLES GROUP BY table_schema;
+
+mysqldump -u root -p --databases database1 database2 > databases_1_2.sql
+
+[root@rac1 ~]# mysqldump -u root -p --databases orcl hit > /u01/mysql/data/backup/databases_orcl_hit_bkp_$(date +%Y%m%d).sql
+
+
+--Backup MySQL databases to separate files
+**************************************************
+
+for i in $(mysql -e 'show databases' -s --skip-column-names | egrep 'hit|orcl'); do
+mysqldump $i > /u01/mysql/data/backup/database_backup_"$i"_$(date +%Y%m%d).sql
+done
+
+
+5. How to Backup All MySQL Databases?
+****************************************
+
+mysqldump -u root -p --all-databases > all_databases.sql
+
+[root@rac1 ~]# mysqldump -u root -p --all-databases > /u01/mysql/data/backup/databases_all_bkp_$(date +%Y%m%d).sql
+
+
+6. How to Backup All MySQL databases into separate Backup file for each database?
+********************************************************************************
+
+for i in $(mysql -e 'show databases' -s --skip-column-names); do
+mysqldump --single-transaction $i > /u01/mysql/data/backup/db_backup_"$i"_$(date +%Y%m%d).sql
+done
+
+
+7. How to Create a Compressed MySQL Database Backup?
+****************************************************
+
+mysqldump db_name | gzip > db_name.sql.gz
+
+[root@rac1 ~]# mysqldump -u root -p orcl | gzip > /u01/mysql/data/backup/db_backup_orcl.sql.gz
+
+8. How to Run MySQL Database Backup in nohup?
+*********************************************
+
+[root@rac1 ~]# nohup mysqldump orcl | gzip > /u01/mysql/data/backup/db_backup_orcl$(date +%Y%m%d).sql.gz &
+
+9. How to Tables Backup on Database?
+************************************
+
+mysql> show databases;
+
+mysql> use orcl;
+
+mysql> show tables;
+
+
+[root@rac1 ~]# mysqldump -u root -p orcl data test_data test_data2 > /u01/mysql/data/backup/db_orcl_tables_bkp_$(date +%Y%m%d).sql
+
+10. How to Backup Tables into separate backup file for each table?
+******************************************************************
+
+for i in $(mysql orcl -e 'show tables' -s --skip-column-names | egrep 'data|test_data' | grep -v 'test_data2'); do
+mysqldump orcl $i > /u01/mysql/data/backup/orcl_table_backup_"$i"_$(date +%Y%m%d).sql
+done
+
+11. How to Find Table Size in MySQL?
+************************************
+
+SELECT table_name AS "Table", ROUND(((data_length + index_length) / 1024 / 1024), 2) AS "Size (MB)" FROM information_schema.TABLES WHERE table_schema = "orcl" ORDER BY (data_length + index_length) DESC;
+
+
+

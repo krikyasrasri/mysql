@@ -1,0 +1,489 @@
+
+#================================================================================================================================================#
+## General Queries:
+#================================================================================================================================================#
+
+
+----------------------------------------------
+1. List All Running Queries:
+----------------------------------------------
+	SHOW PROCESSLIST;
+	SHOW FULL PROCESSLIST;
+
+
+---Kill statements for threads like:
+SELECT CONCAT('KILL ',id,';') FROM information_schema.processlist WHERE INFO LIKE '<matching string>';
+
+---Find Long running querries:
+select id, user, host, time,command from information_schema.processlist where time>1000 and command!='Sleep' and user!='system user';
+
+---Threads (Active):
+SELECT id, user, host, db, command, time, state, REPLACE(SUBSTRING(info,1,50),"\n","") info_50 
+FROM information_schema.processlist WHERE command <> "Sleep" ORDER BY time;
+	
+
+----------------------------------------------
+2. Check MySQL Uptime:
+----------------------------------------------
+
+	SHOW GLOBAL STATUS LIKE 'Uptime';
+
+----------------------------------------------
+3. Check Database Size:
+----------------------------------------------
+
+	SELECT table_schema "Database",
+       	ROUND(SUM(data_length + index_length) / 1024 / 1024, 2) "Size (MB)"
+	FROM information_schema.tables
+	GROUP BY table_schema;
+
+----------------------------------------------
+4. Slow Query Log
+----------------------------------------------
+	
+	To monitor slow queries, ensure that the slow query log is enabled:
+
+		SHOW VARIABLES LIKE 'slow_query_log';
+		SHOW VARIABLES LIKE 'long_query_time'; -- defines the threshold for a "slow" query
+
+	To enable the slow query log:
+		
+		SET GLOBAL slow_query_log = ON;
+
+	To see queries logged in the slow query log: 
+
+		SHOW GLOBAL VARIABLES LIKE 'slow_query_log_file’;
+	
+		If logs are redirected to a table.
+			SELECT * FROM mysql.slow_log ORDER BY start_time DESC LIMIT 10; 
+		
+		If Logs are redirected to a file. 
+			mysqldumpslow -a -s t -t 5 /path/to/slow-query.log
+
+----------------------------------------------		
+5. Check Connections
+----------------------------------------------
+
+	To check the number of active and max connections:
+
+		SHOW STATUS WHERE variable_name = 'Threads_connected';
+		SHOW VARIABLES WHERE variable_name = 'max_connections';
+		SHOW STATUS WHERE variable_name = 'max_used_connections%';
+
+----------------------------------------------
+6. Buffer Pool Efficiency:
+----------------------------------------------
+
+	6.a.These queries can give insight into pages read from disk, read from buffer pool
+
+		SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_read_requests';  --> The number of logical read requests.
+		SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_reads';		--> The number of logical reads that InnoDB could not satisfy from the buffer pool, and had to read directly from disk.
+
+
+		* InnoDB Buffer Pool hit ratio = Innodb_buffer_pool_read_requests / (Innodb_buffer_pool_read_requests + Innodb_buffer_pool_reads) * 100
+
+			Value should be more than 98%.
+
+
+	6.b.Check id MySQL has to wait to make pages free in buffer pool:
+
+		
+		SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_read_requests';
+
+			 - Normally, writes to the InnoDB Buffer Pool happen in the background. However, if it is necessary to read or create a page and no clean pages are available, 
+			   it is also necessary to wait for pages to be flushed first. The Innodb_buffer_pool_wait_free counter counts how many times this has happened. 
+			 - Innodb_buffer_pool_wait_free greater than 0 is a strong indicator that the InnoDB Buffer Pool is too small.
+
+
+----------------------------------------------
+7. Temporary Tables Usage
+----------------------------------------------
+
+	To monitor how many temporary tables are created and whether they are created in memory or on disk:
+
+		SHOW GLOBAL STATUS LIKE 'created_tmp%';
+
+----------------------------------------------
+8. Monitor Threads
+----------------------------------------------
+
+	Get details about thread activity, which indicates concurrent query execution:
+
+		SHOW GLOBAL STATUS LIKE 'Threads_%';
+
+	
+	Threads_cached 		: The number of threads in the thread cache.
+	Threads_connected	: The number of currently open connections.
+	Threads_created		: The number of threads created to handle connections. If Threads_created is big, you may want to increase the thread_cache_size value. The cache miss rate can be calculated as 					  T					  Threads_created/Connections.
+	Threads_running		: The number of threads that are not sleeping.
+
+
+----------------------------------------------
+9. Fragmentation_Check : 
+----------------------------------------------
+
+Cause due to high INSERT/UPDATE/DELETE
+
+SELECT table_schema,table_name,  ROUND(SUM(data_length + index_length) / 1024 / 1024, 2) AS "data_Size_MB", 
+ROUND(data_free/ 1024 / 1024, 2) AS "Free_Size_MB"  
+FROM information_schema.TABLES
+where table_schema='schema_name'
+ROUND(data_free / 1024 / 1024, 2)>0;
+
+----------------------------------------------
+10. Check Blocking
+----------------------------------------------
+
+SELECT r.trx_id waiting_trx_id, r.trx_mysql_thread_id waiting_thread, r.trx_query waiting_query, b.trx_id blocking_trx_id, b.trx_mysql_thread_id blocking_thread, b.trx_query blocking_query
+FROM information_schema.innodb_lock_waits w
+INNER JOIN information_schema.innodb_trx b ON b.trx_id = w.blocking_trx_id
+INNER JOIN information_schema.innodb_trx r ON r.trx_id = w.requesting_trx_id\G;
+
+----------------------------------------------
+11. See current transactions:
+----------------------------------------------
+
+SELECT 
+ps.id 'PROCESS ID'
+,trx.trx_id 'TRX_ID'
+,esh.event_name 'EVENT NAME'
+,esh.sql_text 'SQL'
+,th.processlist_user 'USER'
+,th.processlist_host 'HOST'
+FROM 
+information_schema.innodb_trx trx
+JOIN information_schema.processlist ps ON 
+trx.trx_mysql_thread_id = ps.id
+JOIN performance_schema.threads th ON 
+th.processlist_id = trx.trx_mysql_thread_id
+JOIN performance_schema.events_statements_history esh ON 
+esh.thread_id = th.thread_id
+WHERE 
+trx.trx_started < CURRENT_TIME - INTERVAL 10 SECOND
+AND ps.USER != 'sys'
+GROUP BY
+esh.sql_text
+ORDER BY 
+esh.EVENT_ID;
+
+
+----------------------------------------------
+12. TRANSACTION with detailed info:
+----------------------------------------------
+
+SELECT
+trx.trx_id,
+CONCAT(trx.trx_started, ' ', @@time_zone, '/', @@system_time_zone) AS trx_started,
+TIMEDIFF(NOW(), trx.trx_started) AS trx_length,
+IF(trx.trx_state='LOCK WAIT', CONCAT(trx.trx_state, ' This statement has been waiting for a lock for ', TIMEDIFF(NOW(), trx.trx_wait_started)),
+trx.trx_state) AS trx_state,
+trx.trx_isolation_level,
+trx.trx_operation_state,
+IF(trx.trx_is_read_only=1, 'This transaction was started as READ ONLY.', '0') AS trx_is_read_only,
+CONCAT('This transaction has modified and/or inserted ', trx.trx_rows_modified, ' row(s).') AS trx_rows_modified,
+CONCAT('This transaction has altered and/or locked ~', trx.trx_weight, ' row(s).') AS trx_weight,
+trx.trx_mysql_thread_id AS connection_id,
+CONCAT(pl.user, '@', pl.host) AS user, pl.command,
+pl.time,
+CONCAT('This statement has locked ', trx.trx_rows_locked, ' row(s) in ', trx.trx_tables_locked, ' table(s).') AS stmt_current_locks,
+trx.trx_query
+FROM information_schema.innodb_trx trx
+JOIN information_schema.processlist pl ON trx.trx_mysql_thread_id = pl.id
+ORDER BY trx_started ASC LIMIT 5\G
+
+
+
+
+#================================================================================================================================================#
+ MySQL Performance Schema : Analysing performance bottlenecks 
+#================================================================================================================================================#
+
+Most used table : events_statement_summary_by_digest
+
+	1. sum_timer_wait = avg_timer_wait * count_star
+
+	COUNT_STAR	: Total number of times the statement was executed.
+	SUM_TIMER_WAIT	: Total time spent executing the statements (in picoseconds).
+	AVG_TIMER_WAIT	: Average time spent per execution.
+
+
+
+	2. Internal Temporary tables : ( created during filtering/sorting operations)
+		sum_created_tmp_tables
+		sum_created_disk_tables
+
+	3. Indexing problem if sum_rows_sent is way much lesser than sum_rows_examined
+
+	4. Index is missing on JOIN column or JOIN condition is missing - if sum_select_full_join value is high. Full table scan may occur
+
+	5. SUM_CREATED_TMP_DISK_TABLES is high - check indexes used to sort / tmp_table_size in memory
+
+	6. SUM_SORT_MERGE_PASSES is high- sort_buffer_size needs to be increased
+
+
+------------------------------------------------------
+Top 10 Time Consuming Queries:
+------------------------------------------------------
+
+SELECT (100 * SUM_TIMER_WAIT / sum(SUM_TIMER_WAIT)
+            OVER ()) percent,
+            SUM_TIMER_WAIT AS total,
+            COUNT_STAR AS calls,
+            AVG_TIMER_WAIT AS mean,
+            substring(DIGEST_TEXT, 1, 75)
+	FROM  performance_schema.events_statements_summary_by_digest
+       ORDER BY SUM_TIMER_WAIT DESC
+       LIMIT 10;
+			
+			OR
+
+SELECT 
+    event_name AS statement_type, 
+    COUNT_STAR AS total_count, 
+    SUM_TIMER_WAIT/1000000000 AS total_time_ms, 
+    AVG_TIMER_WAIT/1000000000 AS avg_time_ms
+FROM performance_schema.events_statements_summary_by_digest
+WHERE SCHEMA_NAME IS NOT NULL
+ORDER BY SUM_TIMER_WAIT DESC
+LIMIT 10;
+
+------------------------------------------------------
+Finding Candidate Queries for Optimization:
+------------------------------------------------------
+
+SELECT * FROM performance_schema.events_statements_summary_by_digest
+ORDER BY sum_timer_wait DESC limit 10\G
+
+SELECT * FROM sys.statements_with_full_table_scans
+ORDER BY no_index_used_count DESC\G
+
+
+Other views can be used with these views :
+
+	sys.schema_tables_with_full_table_scans --> for large tables scans which may cause high CPU utilization
+	sys.statements_with_full_tables_scans	--> tables scanned without using an index
+
+
+
+------------------------------------------------------
+Monitor Wait Events
+------------------------------------------------------
+
+This query shows how long various events (such as I/O or locks) take, which can indicate potential bottlenecks.
+This query helps identify what the server is "waiting" on, such as I/O operations, locks, or CPU time.
+
+
+SELECT 
+    EVENT_NAME, 
+    COUNT_STAR AS total_count, 
+    SUM_TIMER_WAIT/1000000000 AS total_time_ms
+FROM performance_schema.events_waits_summary_global_by_event_name
+WHERE COUNT_STAR > 0
+ORDER BY SUM_TIMER_WAIT DESC
+LIMIT 10;
+
+	EVENT_NAME		: Name of the wait event.
+	COUNT_STAR		: How many times this event occurred.
+	SUM_TIMER_WAIT	: The total time spent on this event.
+
+
+------------------------------------------------------
+Monitor Table I/O
+------------------------------------------------------
+
+Track how many reads and writes occur on a per-table basis.
+This query helps in monitoring table-specific I/O operations, which can identify which tables are causing heavy disk activity.
+
+
+SELECT 
+    OBJECT_SCHEMA AS db_name, 
+    OBJECT_NAME AS table_name, 
+    COUNT_READ AS total_reads, 
+    COUNT_WRITE AS total_writes, 
+    SUM_TIMER_READ/1000000000 AS read_time_ms, 
+    SUM_TIMER_WRITE/1000000000 AS write_time_ms
+FROM performance_schema.table_io_waits_summary_by_table
+WHERE OBJECT_SCHEMA NOT IN ('mysql', 'performance_schema', 'information_schema')
+ORDER BY (COUNT_READ + COUNT_WRITE) DESC
+LIMIT 10;
+
+	COUNT_READ				: Total number of read operations on the table.
+	COUNT_WRITE				: Total number of write operations on the table.
+	SUM_TIMER_READ/SUM_TIMER_WRITE	: Total time spent on read/write operations (in picoseconds).
+
+
+------------------------------------------------------
+Indexes Usage:
+------------------------------------------------------
+
+Find statistics with full table scans:
+
+	sys.schema_tables_with_full_table_scans;
+	sys.statement_with_full_table_scans;
+
+Indexes that are no longer used/redundant:
+
+	sys.schema_unused_indexes
+	sys.schema_redundant_indexes
+
+------------------------------------------------------
+Unused Indexes:
+------------------------------------------------------
+
+ SELECT
+  `t`.`OBJECT_SCHEMA` AS `object_schema`,
+  `t`.`OBJECT_NAME`   AS `object_name`,
+  `t`.`INDEX_NAME`    AS `index_name`
+FROM (`performance_schema`.`table_io_waits_summary_by_index_usage` `t`
+   JOIN `information_schema`.`statistics` `s`
+     ON (((`t`.`OBJECT_SCHEMA` = `s`.`TABLE_SCHEMA`)
+          AND (`t`.`OBJECT_NAME` = `s`.`TABLE_NAME`)
+          AND (`t`.`INDEX_NAME` = `s`.`INDEX_NAME`))))
+WHERE ((`t`.`INDEX_NAME` IS NOT NULL)
+       AND (`t`.`COUNT_STAR` = 0)
+       AND (`t`.`OBJECT_SCHEMA` <> 'mysql')
+       AND (`t`.`INDEX_NAME` <> 'PRIMARY')
+       AND (`s`.`NON_UNIQUE` = 1)
+       AND (`s`.`SEQ_IN_INDEX` = 1))
+       AND `t`.`OBJECT_SCHEMA` not in ('information_schema','performance_schema')
+
+
+
+#================================================================================================================================================#
+## Buffer Pool Details : 
+#================================================================================================================================================#
+
+
+	Should Big enough to accommodate active dataset (between 50-80% of RAM)
+
+	SET global innodb_buffer_pool_size  = value;
+
+
+Buffer Pool Instances:
+	To avoid mutex contention
+	
+	innodb_buffer_pool_instances
+
+		1 (default) for <=1GB Buffer Pool
+		For larger instances with multiGB RAM default is 8 and we can set upto 64 instances
+		Parallel queries requesting for different pages/data, then increasing instances will benefit by avoiding contention
+		buffer_pool_size for each instance should not be too small (at least 1GB for each instance)
+
+
+------------------------------------------
+Dumping the Buffer Pool:
+------------------------------------------
+
+	After DB restart buffer pool will take time to get warmed up and might cause query slowness. To store most frequently used pages at shutdown and restore them when DB get restarted, we can increase below parameter:
+
+	parameter: 
+		innodb_buffer_pool_dump_pct;
+
+
+	Shutdown and restart may take time for large value.
+
+-----------------------------------------
+Flushing Pages : After Write
+-----------------------------------------
+
+	How quickly innodb flushes dirty pages to tablespace files - consider below 2 parameters.
+
+	innodb_io_capacity = 200 (default) 
+			
+			Number of IO operations innodb allowed to use per second
+			For low end SSD this value is enough. 
+			For High End SSDs we can increase the value considering the IO capacity of SSD and if flushing is falling behind
+
+	innodb_io_capacity_max = 1000
+			
+			how hard InnoDB allowed to push if flushing is falling behind
+
+-----------------------------------------
+Redo Log Buffer (16MB - default)
+-----------------------------------------
+	
+	innodb_log_buffer_size
+
+	 - Allows transactions to keep the changes in memory until the buffer is full or until the changes are commited. 
+	 - If you have many transactions that update, insert, or delete rows, and you see that disk I/O is a bottleneck, 
+	   we can gradually increase this value.
+
+	 - For large transactions or high number of smaller concurrent transactions, we can increase the size. 
+	 - Large log_buffer allows large transactions to run without the need to write the log to disk before the transaction commit. 
+	   It saves the disk IOs.
+
+	
+	innodb_redo_log_size = large enough to accommodate 1 hr of writes.
+
+	 - When InnoDB has written the redo log files full, it must write the modified contents of the buffer pool to disk, in a checkpoint.
+	 - The larger the value, the less checkpoint flush activity is required in the buffer pool, saving disk I/O. 
+	 - Although, historically, big redo log files caused very long recovery times, recovery is now much faster, 
+	   and you can confidently use large redo log files.
+	
+-------------------------------------
+Other Buffers:
+-------------------------------------
+
+	Join Buffer = buffers for storing column values used in join
+	Sort Buffer = for sorting
+
+	 - These are per thread buffer values.
+	 - Keep default value and if you see high number of merge passes (show status like '%merge%';), we can increase it gradually.
+
+
+
+--------------------------------------------
+Useful Queries to monitor the buffer pool:
+--------------------------------------------
+
+
+1. To see the Buffer Pool size in GB run this:
+
+SELECT FORMAT(BufferPoolPages*PageSize/POWER(1024,3),2) BufferPoolDataGB FROM
+(SELECT variable_value BufferPoolPages FROM information_schema.global_status
+WHERE variable_name = 'Innodb_buffer_pool_pages_total') A,
+(SELECT variable_value PageSize FROM information_schema.global_status
+WHERE variable_name = 'Innodb_page_size') B;
+
+
+2. To see the amount of data in the Buffer Pool size in GB run this:
+
+SELECT FORMAT(BufferPoolPages*PageSize/POWER(1024,3),2) BufferPoolDataGB FROM
+(SELECT variable_value BufferPoolPages FROM information_schema.global_status
+WHERE variable_name = 'Innodb_buffer_pool_pages_data') A,
+(SELECT variable_value PageSize FROM information_schema.global_status
+WHERE variable_name = 'Innodb_page_size') B;
+
+
+3. To see the percentage of the Buffer Pool in use, run this:
+
+SELECT CONCAT(FORMAT(DataPages*100.0/TotalPages,2),' %') BufferPoolDataPercentage FROM
+(SELECT variable_value DataPages FROM information_schema.global_status
+WHERE variable_name = 'Innodb_buffer_pool_pages_data') A,
+(SELECT variable_value TotalPages FROM information_schema.global_status
+WHERE variable_name = 'Innodb_buffer_pool_pages_total') B;
+
+
+4. To see the Space Taken Up by Dirty Pages, run this:
+
+SELECT FORMAT(DirtyPages*PageSize/POWER(1024,3),2) BufferPoolDirtyGB FROM
+(SELECT variable_value DirtyPages FROM information_schema.global_status
+WHERE variable_name = 'Innodb_buffer_pool_pages_dirty') A,
+(SELECT variable_value PageSize FROM information_schema.global_status
+WHERE variable_name = 'Innodb_page_size') B;
+
+
+5. To see the Percentage of Dirty Pages, run this:
+
+SELECT CONCAT(FORMAT(DirtyPages*100.0/TotalPages,2),' %') BufferPoolDirtyPercentage FROM
+(SELECT variable_value DirtyPages FROM information_schema.global_status
+WHERE variable_name = 'Innodb_buffer_pool_pages_dirty') A,
+(SELECT variable_value TotalPages FROM information_schema.global_status
+WHERE variable_name = 'Innodb_buffer_pool_pages_total') B;
+
+
+
+
+
+
+
